@@ -20,9 +20,8 @@ Gem::Specification.new do |gem|
     "rubygems_mfa_required" => "true"
   }
 
-  gem.files         = `git ls-files`.split($/)
-  gem.executables   = gem.files.grep(%r{^bin/}).map{ |f| File.basename(f) }
-  gem.test_files    = gem.files.grep(%r{^(test|spec|features)/})
+  gem.files         = Dir['lib/**/*.rb'] + %w[.yardopts CHANGELOG.md LICENSE.txt README.md]
+  gem.executables   = []
   gem.require_paths = ["lib"]
   gem.required_ruby_version = '>= 2.7'
   gem.add_development_dependency 'minitest', "~> 4.1.0"
