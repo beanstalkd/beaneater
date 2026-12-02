@@ -1,6 +1,6 @@
 # CHANGELOG for Beaneater
 
-## Unreleased
+## 1.3.2 (December 2 2026)
 
 * A whitespace-only `ENV['BEANSTALKD_URL']` now counts as unset: `Beaneater.new` (and `Beaneater::Connection.new(nil)`) uses `Beaneater.configuration.beanstalkd_url` instead of connecting to `localhost:11300`. With no `beanstalkd_url` configured, it now raises `NotConnected`, as an unset `BEANSTALKD_URL` does; to keep connecting to `localhost:11300`, set `BEANSTALKD_URL` or `beanstalkd_url` to `localhost:11300` (@nesquena)
 * Packaging: the gem now ships only `lib/`, `.yardopts`, `CHANGELOG.md`, `LICENSE.txt` and `README.md` instead of every file in `git ls-files`, so tests, CI workflows, examples and repository metadata are no longer in the gem (@nesquena)
