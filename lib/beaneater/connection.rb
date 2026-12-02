@@ -397,13 +397,14 @@ class Beaneater
 
     # The host provided by BEANSTALKD_URL environment variable, if available.
     #
-    # @return [String] A beanstalkd host address
+    # @return [String, nil] A beanstalkd host address, or nil when unset or blank
     # @example
     #  ENV['BEANSTALKD_URL'] = "localhost:1212"
     #   # => 'localhost:1212'
     #
     def _host_from_env
-      ENV['BEANSTALKD_URL'].respond_to?(:length) && ENV['BEANSTALKD_URL'].length > 0 && ENV['BEANSTALKD_URL'].strip
+      url = ENV['BEANSTALKD_URL'].to_s.strip
+      url unless url.empty?
     end
 
     # Converts one value of a stats or list response to its Ruby type:

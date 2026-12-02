@@ -132,7 +132,7 @@ Beaneater.configure do |config|
   # config.default_put_ttr     = 120
   # config.job_parser          = lambda { |body| body }
   # config.job_serializer      = lambda { |body| body }
-  # config.beanstalkd_url      = 'localhost:11300'
+  # config.beanstalkd_url      = nil
   # config.connect_timeout     = nil
   # config.resolv_timeout      = nil
   # config.read_timeout        = nil
@@ -141,6 +141,8 @@ end
 ```
 
 The above options are all defaults, so only include a configuration block if you need to make changes.
+
+`Beaneater.new` connects to the address it is given, else to `ENV['BEANSTALKD_URL']`, else to `beanstalkd_url`. With none of them set (a blank `BEANSTALKD_URL` counts as unset), it raises `Beaneater::NotConnected`.
 
 `connect_timeout` and `resolv_timeout` are passed through to `TCPSocket.new` on Ruby 3.0 and newer (ignored on Ruby < 3.0 for compatibility). `read_timeout` bounds how long beaneater waits for beanstalkd's reply to a command; for `reserve(timeout)` it is added to the reserve's own timeout, and a plain `reserve` (no timeout) still waits as long as it takes for a job. `write_timeout` bounds how long sending a command may take. When either runs out, `Beaneater::SocketTimeout` (a `Beaneater::NotConnected`) is raised and the connection is dropped; the next command reconnects. Timeouts are in seconds; `read_timeout` and `write_timeout` may also be numeric strings (from `ENV`, say).
 
