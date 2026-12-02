@@ -95,6 +95,67 @@ describe Beaneater::Connection do
       peers.each { |p| p.close unless p.closed? }
       server.close if server && !server.closed?
     end
+
+    it "should fall back to configuration when ENV['BEANSTALKD_URL'] is only whitespace" do
+      saved_env = ENV['BEANSTALKD_URL']
+      saved_url = Beaneater.configuration.beanstalkd_url
+      server = TCPServer.new('127.0.0.1', 0)
+      peers = []
+      acceptor = Thread.new do
+        loop { peers << server.accept }
+      rescue IOError
+      end
+      port = server.addr[1]
+
+      Beaneater.configuration.beanstalkd_url = "127.0.0.1:#{port}"
+      ENV['BEANSTALKD_URL'] = "   \t\n  "
+      bc = Beaneater::Connection.new(nil)
+      assert_equal "127.0.0.1:#{port}", bc.address
+      assert_equal '127.0.0.1', bc.host
+      assert_equal port, bc.port
+    ensure
+      saved_env.nil? ? ENV.delete('BEANSTALKD_URL') : ENV['BEANSTALKD_URL'] = saved_env
+      Beaneater.configuration.beanstalkd_url = saved_url
+      bc.close if bc
+      server.close if server && !server.closed?
+      acceptor.join(1) if acceptor
+      acceptor.kill if acceptor && acceptor.alive?
+      peers.each { |p| p.close unless p.closed? }
+    end
+
+    it "should prefer ENV['BEANSTALKD_URL'] over configuration when both are set" do
+      saved_env = ENV['BEANSTALKD_URL']
+      saved_url = Beaneater.configuration.beanstalkd_url
+      env_server = TCPServer.new('127.0.0.1', 0)
+      cfg_server = TCPServer.new('127.0.0.1', 0)
+      peers = []
+      acceptors = [env_server, cfg_server].map do |srv|
+        Thread.new do
+          loop { peers << srv.accept }
+        rescue IOError
+        end
+      end
+      env_port = env_server.addr[1]
+      cfg_port = cfg_server.addr[1]
+
+      Beaneater.configuration.beanstalkd_url = "127.0.0.1:#{cfg_port}"
+      ENV['BEANSTALKD_URL'] = "  127.0.0.1:#{env_port}  "
+      bc = Beaneater::Connection.new(nil)
+      assert_equal "127.0.0.1:#{env_port}", bc.address
+      assert_equal '127.0.0.1', bc.host
+      assert_equal env_port, bc.port
+    ensure
+      saved_env.nil? ? ENV.delete('BEANSTALKD_URL') : ENV['BEANSTALKD_URL'] = saved_env
+      Beaneater.configuration.beanstalkd_url = saved_url
+      bc.close if bc
+      env_server.close if env_server && !env_server.closed?
+      cfg_server.close if cfg_server && !cfg_server.closed?
+      (acceptors || []).each do |t|
+        t.join(1)
+        t.kill if t.alive?
+      end
+      peers.each { |p| p.close unless p.closed? }
+    end
   end # new
 
   describe 'for timeout configuration' do
