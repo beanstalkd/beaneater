@@ -123,6 +123,17 @@ describe Beaneater::Connection do
       peers.each { |p| p.close unless p.closed? }
     end
 
+    it "should raise NotConnected when ENV['BEANSTALKD_URL'] is only whitespace and no URL is configured" do
+      saved_env = ENV['BEANSTALKD_URL']
+      saved_url = Beaneater.configuration.beanstalkd_url
+      Beaneater.configuration.beanstalkd_url = nil
+      ENV['BEANSTALKD_URL'] = "   \t\n  "
+      assert_raises(Beaneater::NotConnected) { Beaneater::Connection.new(nil) }
+    ensure
+      saved_env.nil? ? ENV.delete('BEANSTALKD_URL') : ENV['BEANSTALKD_URL'] = saved_env
+      Beaneater.configuration.beanstalkd_url = saved_url
+    end
+
     it "should prefer ENV['BEANSTALKD_URL'] over configuration when both are set" do
       saved_env = ENV['BEANSTALKD_URL']
       saved_url = Beaneater.configuration.beanstalkd_url
