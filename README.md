@@ -8,8 +8,6 @@ originally designed for reducing the latency of page views in high-volume web ap
 running time-consuming tasks asynchronously. Read the [yardocs](http://rdoc.info/github/beanstalkd/beaneater) and/or the
 [beanstalk protocol](https://github.com/kr/beanstalkd/blob/master/doc/protocol.txt) for more details.
 
-**Important Note**: This README is **for branch 1.0.x which is under development**. Please switch to latest `0.x` branch for stable version.
-
 ## Why Beanstalk?
 
 Illya has an excellent blog post
@@ -287,7 +285,7 @@ Each job has various metadata associated such as `priority`, `delay`, and `ttr` 
 specified as part of the `put` command:
 
 ```ruby
-# defaults are priority 0, delay of 0 and ttr of 120 seconds
+# defaults are priority 65536, delay of 0 and ttr of 120 seconds
 @tube.put "job-data-here", :pri => 1000, :delay => 50, :ttr => 200
 ```
 
@@ -463,7 +461,7 @@ neither a whole number nor a Float, and a peek state other than `ready`, `delaye
 
 There are other exceptions that are less common such as `OutOfMemoryError`, `DrainingError`,
 `DeadlineSoonError`, `InternalError`, `BadFormatError`, `UnknownCommandError`,
-`ExpectedCRLFError`, `JobTooBigError`, `NotIgnoredError`. Be sure to check the
+`ExpectedCrlfError`, `JobTooBigError`, `NotIgnoredError`. Be sure to check the
 [beanstalk protocol](https://github.com/kr/beanstalkd/blob/master/doc/protocol.txt) for more information.
 
 
