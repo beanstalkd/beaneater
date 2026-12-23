@@ -82,6 +82,7 @@ class Beaneater
     # @option options [String] :tube A valid tube name to use first. Other threads sharing the connection
     #   can't use another tube in between.
     # @return [Array<Hash{String => String, Number}>] Beanstalkd command response
+    # @raise [ThreadError] Called from a signal handler
     # @example
     #   @conn = Beaneater::Connection.new
     #   @conn.transmit('bury 123')
@@ -98,6 +99,9 @@ class Beaneater
         :connecting     => false
       }
       reentrant = @mutex.mon_owned?
+      # The lock would let a signal handler in while this thread waits for a reply, and each command
+      # would read the other's. A job_parser runs once its command's reply is read.
+      raise ThreadError, "can't send a command from a signal handler" if reentrant && !@reply_read
       loop do
         done, value = @mutex.synchronize { _attempt(command, state) }
         return value if done

@@ -22,6 +22,7 @@ describe "Command arguments" do
         'ignore' => ->(name) { @beanstalk.tubes.ignore(name) },
         'put'   => ->(name) { @beanstalk.tubes.find(name).put('x') },
         'peek'  => ->(name) { @beanstalk.tubes.find(name).peek(:ready) },
+        'kick'  => ->(name) { @beanstalk.tubes.find(name).kick },
         'stats' => ->(name) { @beanstalk.tubes.find(name).stats },
         'pause' => ->(name) { @beanstalk.tubes.find(name).pause(0) }
       }

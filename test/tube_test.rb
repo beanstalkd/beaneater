@@ -331,6 +331,7 @@ describe Beaneater::Tube do
     after do
       Beaneater.configure.job_serializer = lambda { |b| b }
       Beaneater.configure.job_parser = lambda { |b| b }
+      Beaneater.configure.read_timeout = nil
       client = Beaneater.new('localhost') # @beanstalk may be closed
       %w(shared_a shared_b).each { |name| client.tubes[name].clear }
       client.close
@@ -338,12 +339,12 @@ describe Beaneater::Tube do
 
     # Has another thread use shared_b each time this thread lets go of the connection's lock
     def switch_tube_when_unlocked
-      tubes, main = @beanstalk.tubes, Thread.current
+      conn, main = @conn, Thread.current
       lock = @conn.instance_variable_get(:@mutex)
       lock.define_singleton_method(:synchronize) do |&block|
         super(&block)
       ensure
-        Thread.new { tubes.use('shared_b') }.join if Thread.current == main && !mon_owned?
+        Thread.new { conn.transmit('use shared_b') }.join if Thread.current == main && !mon_owned?
       end
       yield
     ensure
@@ -426,10 +427,44 @@ describe Beaneater::Tube do
         2.times { @a.put('x') }
         2.times { @beanstalk.tubes.use('shared_b') }
         @b.kick(1)
+        conn = @conn
+        @a.send(:safe_use) { conn.transmit('kick 2') }
       end
-      assert_equal ['use shared_a', 'put 65536 0 120 1', 'put 65536 0 120 1', 'use shared_b', 'kick 1'], sent
+      assert_equal ['use shared_a', 'put 65536 0 120 1', 'put 65536 0 120 1', 'use shared_b', 'kick 1',
+                    'use shared_a', 'kick 2'], sent
       @beanstalk.close
-      assert_equal 'shared_b', @beanstalk.tubes.use('shared_b')
+      assert_equal 'shared_a', @beanstalk.tubes.use('shared_a')
+    end
+
+    it "should refuse a command from a signal handler that interrupts another command" do
+      Beaneater.configure.read_timeout = 2 # mixed-up replies would leave one side waiting
+      @a.put('job')
+      calls = [-> { @a.put('from handler') }, -> { @a.peek(:ready) }, -> { @a.kick }, -> { @a.stats },
+               -> { @beanstalk.tubes.use('shared_b') }]
+      errors = []
+      previous = trap('USR1') do
+        calls.shift.call
+        errors << nil
+      rescue StandardError => ex
+        errors << ex.class
+      end
+      # The signal arrives when a command has been sent and its reply not yet read
+      signal = false
+      @conn.define_singleton_method(:_read_line) do |command|
+        if signal
+          signal = false
+          Process.kill('USR1', Process.pid)
+        end
+        super(command)
+      end
+      calls.size.times do
+        signal = true
+        assert_equal 'job', @a.peek(:ready).body
+      end
+      assert_equal [ThreadError] * 5, errors
+      assert_equal 1, @a.stats.current_jobs_ready
+    ensure
+      trap('USR1', previous || 'DEFAULT')
     end
   end
 end # Beaneater::Tube
