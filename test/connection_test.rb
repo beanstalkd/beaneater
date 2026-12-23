@@ -57,15 +57,11 @@ describe Beaneater::Connection do
       assert_equal 11300, @bc.port
     end
 
+    # The servers in the next tests only listen, which is enough to connect to
     it "should use ENV['BEANSTALKD_URL'] when no address is given, and fall back to configuration when it is empty" do
       saved_env = ENV['BEANSTALKD_URL']
       saved_url = Beaneater.configuration.beanstalkd_url
       server = TCPServer.new('127.0.0.1', 0)
-      peers = []
-      acceptor = Thread.new do
-        loop { peers << server.accept }
-      rescue IOError
-      end
       port = server.addr[1]
 
       ENV['BEANSTALKD_URL'] = "  127.0.0.1:#{port}  "
@@ -91,20 +87,13 @@ describe Beaneater::Connection do
       bc_env.close if bc_env
       bc_cfg.close if bc_cfg
       bc_nil.close if bc_nil
-      acceptor.kill if acceptor
-      peers.each { |p| p.close unless p.closed? }
-      server.close if server && !server.closed?
+      server.close if server
     end
 
     it "should fall back to configuration when ENV['BEANSTALKD_URL'] is only whitespace" do
       saved_env = ENV['BEANSTALKD_URL']
       saved_url = Beaneater.configuration.beanstalkd_url
       server = TCPServer.new('127.0.0.1', 0)
-      peers = []
-      acceptor = Thread.new do
-        loop { peers << server.accept }
-      rescue IOError
-      end
       port = server.addr[1]
 
       Beaneater.configuration.beanstalkd_url = "127.0.0.1:#{port}"
@@ -117,10 +106,7 @@ describe Beaneater::Connection do
       saved_env.nil? ? ENV.delete('BEANSTALKD_URL') : ENV['BEANSTALKD_URL'] = saved_env
       Beaneater.configuration.beanstalkd_url = saved_url
       bc.close if bc
-      server.close if server && !server.closed?
-      acceptor.join(1) if acceptor
-      acceptor.kill if acceptor && acceptor.alive?
-      peers.each { |p| p.close unless p.closed? }
+      server.close if server
     end
 
     it "should raise NotConnected when ENV['BEANSTALKD_URL'] is only whitespace and no URL is configured" do
@@ -139,13 +125,6 @@ describe Beaneater::Connection do
       saved_url = Beaneater.configuration.beanstalkd_url
       env_server = TCPServer.new('127.0.0.1', 0)
       cfg_server = TCPServer.new('127.0.0.1', 0)
-      peers = []
-      acceptors = [env_server, cfg_server].map do |srv|
-        Thread.new do
-          loop { peers << srv.accept }
-        rescue IOError
-        end
-      end
       env_port = env_server.addr[1]
       cfg_port = cfg_server.addr[1]
 
@@ -159,13 +138,8 @@ describe Beaneater::Connection do
       saved_env.nil? ? ENV.delete('BEANSTALKD_URL') : ENV['BEANSTALKD_URL'] = saved_env
       Beaneater.configuration.beanstalkd_url = saved_url
       bc.close if bc
-      env_server.close if env_server && !env_server.closed?
-      cfg_server.close if cfg_server && !cfg_server.closed?
-      (acceptors || []).each do |t|
-        t.join(1)
-        t.kill if t.alive?
-      end
-      peers.each { |p| p.close unless p.closed? }
+      env_server.close if env_server
+      cfg_server.close if cfg_server
     end
   end # new
 
@@ -491,11 +465,6 @@ describe Beaneater::Connection do
 
     it "should guard _exchange when the socket is missing, distinguishing dropped from closed" do
       server = TCPServer.new('127.0.0.1', 0)
-      peers = []
-      acceptor = Thread.new do
-        loop { peers << server.accept }
-      rescue IOError
-      end
       bc = Beaneater::Connection.new("127.0.0.1:#{server.addr[1]}")
 
       bc.send(:_drop_connection)
@@ -505,9 +474,7 @@ describe Beaneater::Connection do
       assert_raises(Beaneater::NotConnected) { bc.send(:_exchange, 'stats') }
     ensure
       bc.close if bc
-      acceptor.kill if acceptor
-      peers.each { |p| p.close unless p.closed? }
-      server.close if server && !server.closed?
+      server.close if server
     end
 
     it "restores the watched tubes again when the connection drops while restoring them" do
