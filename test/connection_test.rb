@@ -134,6 +134,7 @@ describe Beaneater::Connection do
       assert_equal "127.0.0.1:#{env_port}", bc.address
       assert_equal '127.0.0.1', bc.host
       assert_equal env_port, bc.port
+      assert_equal env_port, bc.connection.peeraddr[1]
     ensure
       saved_env.nil? ? ENV.delete('BEANSTALKD_URL') : ENV['BEANSTALKD_URL'] = saved_env
       Beaneater.configuration.beanstalkd_url = saved_url
@@ -191,7 +192,7 @@ describe Beaneater::Connection do
       yield "127.0.0.1:#{server.addr[1]}", clients
     ensure
       acceptor.kill if acceptor
-      clients.each(&:close)
+      clients.each(&:close) if clients
       server.close if server
     end
 
@@ -436,7 +437,7 @@ describe Beaneater::Connection do
     ensure
       bc.close if bc
       responder.kill if responder
-      peers.each { |p| p.close unless p.closed? }
+      peers.each { |p| p.close unless p.closed? } if peers
       server.close if server && !server.closed?
     end
 
@@ -459,7 +460,7 @@ describe Beaneater::Connection do
     ensure
       bc.close if bc
       responder.kill if responder
-      peers.each { |p| p.close unless p.closed? }
+      peers.each { |p| p.close unless p.closed? } if peers
       server.close if server && !server.closed?
     end
 
@@ -764,7 +765,7 @@ describe Beaneater::Connection do
       bc.close if bc
       closer.kill if closer
       acceptor.kill if acceptor
-      peers.each { |p| p.close unless p.closed? }
+      peers.each { |p| p.close unless p.closed? } if peers
       server.close if server && !server.closed?
     end
 
