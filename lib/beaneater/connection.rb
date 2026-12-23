@@ -99,9 +99,9 @@ class Beaneater
         :connecting     => false
       }
       reentrant = @mutex.mon_owned?
-      # The lock would let a signal handler in while this thread waits for a reply, and each command
-      # would read the other's. A job_parser runs once its command's reply is read.
-      raise ThreadError, "can't send a command from a signal handler" if reentrant && !@reply_read
+      # The lock would let in a signal handler that interrupts this thread's command, and the two
+      # would mix. A Mutex raises ThreadError in a signal handler, and not in a job_parser.
+      Mutex.new.synchronize {} if reentrant
       loop do
         done, value = @mutex.synchronize { _attempt(command, state) }
         return value if done
