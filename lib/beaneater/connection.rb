@@ -77,9 +77,12 @@ class Beaneater
 
     # Send commands to beanstalkd server via connection.
     #
-    # @param [Hash{String => String, Number}>] options Retained for compatibility
     # @param [String] command Beanstalkd command
+    # @param [Hash] options
+    # @option options [String] :tube A valid tube name to use first. Other threads sharing the connection
+    #   can't use another tube in between.
     # @return [Array<Hash{String => String, Number}>] Beanstalkd command response
+    # @raise [ThreadError] Called from a signal handler
     # @example
     #   @conn = Beaneater::Connection.new
     #   @conn.transmit('bury 123')
@@ -89,12 +92,16 @@ class Beaneater
       state = {
         :retry_interval => options[:retry_interval] || DEFAULT_RETRY_INTERVAL, # nil too
         :init           => options.fetch(:init, true),
+        :tube           => options[:tube],
         :reconnects     => 0,
         :connect_tries  => MAX_RETRIES,
         :draining_tries => MAX_RETRIES,
         :connecting     => false
       }
       reentrant = @mutex.mon_owned?
+      # The lock would let in a signal handler that interrupts this thread's command, and the two
+      # would mix. A Mutex raises ThreadError in a signal handler, and not in a job_parser.
+      Mutex.new.synchronize {} if reentrant
       loop do
         done, value = @mutex.synchronize { _attempt(command, state) }
         return value if done
@@ -304,6 +311,7 @@ class Beaneater
       @read_deadline = _deadline_in(read_window) # bounds the status line and the body read in parse_response
       res = _read_line(command)
       response = parse_response(command, res)
+      @tube_used = response[:id] if response[:status] == 'USING' # the reply to use and list-tube-used
       completed = true
       response
     rescue UnexpectedResponse => ex
@@ -335,8 +343,8 @@ class Beaneater
     end
 
     # One attempt at a command, made holding the lock: reconnect (and restore the tubes) if the
-    # connection is gone, then send the command. Returns [true, response], or [false, seconds]
-    # to pause and try again. state carries the retry counts across attempts.
+    # connection is gone, use the command's tube, then send the command. Returns [true, response],
+    # or [false, seconds] to pause and try again. state carries the retry counts across attempts.
     def _attempt(command, state)
       if connection
         state[:connecting] = false # another thread may have reconnected during our pause
@@ -374,6 +382,7 @@ class Beaneater
           end
         end
       end
+      _exchange("use #{state[:tube]}") if state[:tube] && @tube_used != state[:tube]
       [true, _exchange(command)]
     rescue EOFError, Errno::ECONNRESET, Errno::EPIPE, Errno::ECONNREFUSED, Errno::ENOTCONN
       _drop_connection

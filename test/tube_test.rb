@@ -320,4 +320,174 @@ describe Beaneater::Tube do
       assert_equal [0, 0, 0], tube_counts.call
     end
   end # clear
+
+  describe "when threads share one client" do
+    before do
+      cleanup_tubes!(%w(shared_a shared_b))
+      @a, @b = @beanstalk.tubes['shared_a'], @beanstalk.tubes['shared_b']
+      @conn = @beanstalk.connection
+    end
+
+    after do
+      Beaneater.configure.job_serializer = lambda { |b| b }
+      Beaneater.configure.job_parser = lambda { |b| b }
+      Beaneater.configure.read_timeout = nil
+      client = Beaneater.new('localhost') # @beanstalk may be closed
+      %w(shared_a shared_b).each { |name| client.tubes[name].clear }
+      client.close
+    end
+
+    # Has another thread use shared_b each time this thread lets go of the connection's lock
+    def switch_tube_when_unlocked
+      conn, main = @conn, Thread.current
+      lock = @conn.instance_variable_get(:@mutex)
+      lock.define_singleton_method(:synchronize) do |&block|
+        super(&block)
+      ensure
+        Thread.new { conn.transmit('use shared_b') }.join if Thread.current == main && !mon_owned?
+      end
+      yield
+    ensure
+      lock.singleton_class.send(:remove_method, :synchronize)
+    end
+
+    def ready_jobs(tube)
+      tube.stats.current_jobs_ready
+    rescue Beaneater::NotFoundError
+      0 # beanstalkd drops an empty tube that nobody uses
+    end
+
+    # The commands sent while the block runs
+    def commands_sent
+      sent = []
+      @conn.define_singleton_method(:_exchange) { |command| sent << command[/[^\r]*/]; super(command) }
+      yield
+      sent
+    ensure
+      @conn.singleton_class.send(:remove_method, :_exchange)
+    end
+
+    it "should put, peek and kick in its own tube when another thread uses another" do
+      [@a, @b].each do |tube|
+        tube.put("#{tube.name} buried")
+        tube.reserve(1).bury
+        tube.put("#{tube.name} ready")
+      end
+
+      switch_tube_when_unlocked do
+        assert_equal 'shared_a ready', @a.peek(:ready).body
+        assert_equal 'shared_a buried', @a.peek(:buried).body
+        @a.kick(1)
+        @a.put('new')
+      end
+      assert_equal [0, 3], [@a.stats.current_jobs_buried, @a.stats.current_jobs_ready]
+      assert_equal [1, 1], [@b.stats.current_jobs_buried, @b.stats.current_jobs_ready]
+    end
+
+    it "should use its tube again after a pause between attempts" do
+      draining = true
+      @conn.define_singleton_method(:sleep) { |_| }
+      @conn.define_singleton_method(:_exchange) do |command|
+        if command.start_with?('put') && draining
+          draining = false
+          raise Beaneater::DrainingError.new('DRAINING', command)
+        end
+        super(command)
+      end
+      switch_tube_when_unlocked { @a.put('drained once') }
+      refute draining
+      assert_equal [1, 0], [@a, @b].map { |tube| ready_jobs(tube) }
+    end
+
+    it "should allow a job_serializer and a job_parser that use the same client" do
+      Beaneater.configure.job_serializer = lambda { |body| @b.put('from serializer') if body == 'outer'; body }
+      @a.put('outer')
+      Beaneater.configure.job_parser = lambda { |body| @b.put('from parser') if body == 'outer'; body }
+      assert_equal 'outer', @a.peek(:ready).body
+      @a.put('last')
+      assert_equal [2, 2], [@a, @b].map { |tube| ready_jobs(tube) }
+    end
+
+    it "should know the tube used after an interruption that follows the reply to use" do
+      interrupted = false
+      @conn.define_singleton_method(:_exchange) do |command|
+        response = super(command)
+        if command == 'use shared_a' && !interrupted
+          interrupted = true
+          raise Interrupt
+        end
+        response
+      end
+      @b.put('first')
+      assert_raises(Interrupt) { @beanstalk.tubes.use('shared_a') }
+      assert_equal 'shared_a', @conn.tube_used
+      @b.put('second')
+      assert_equal [0, 2], [@a, @b].map { |tube| ready_jobs(tube) }
+    end
+
+    it "should send use only when the tube changes" do
+      sent = commands_sent do
+        2.times { @a.put('x') }
+        2.times { @beanstalk.tubes.use('shared_b') }
+        @b.kick(1)
+        conn = @conn
+        @a.send(:safe_use) { conn.transmit('kick 2') }
+      end
+      assert_equal ['use shared_a', 'put 65536 0 120 1', 'put 65536 0 120 1', 'use shared_b', 'kick 1',
+                    'use shared_a', 'kick 2'], sent
+      @beanstalk.close
+      assert_equal 'shared_a', @beanstalk.tubes.use('shared_a')
+    end
+
+    # Has a signal handler run each call, one per command that matches, before that command starts
+    # (:_exchange) or before its reply is read (:_read_line). Returns what each call raised.
+    def raised_in_signal_handler(calls, before, pattern)
+      Beaneater.configure.read_timeout = 2 # mixed-up replies would leave one side waiting
+      raised = []
+      previous = trap('USR1') do
+        calls.shift.call
+        raised << nil
+      rescue StandardError => ex
+        raised << ex.class
+      end
+      signal = false
+      @conn.define_singleton_method(before) do |*args|
+        if signal && args.last =~ pattern
+          signal = false
+          Process.kill('USR1', Process.pid)
+        end
+        super(*args)
+      end
+      calls.size.times do
+        signal = true
+        yield
+      end
+      raised
+    ensure
+      trap('USR1', previous || 'DEFAULT')
+      @conn.singleton_class.send(:remove_method, before)
+    end
+
+    def handler_calls
+      [-> { @b.put('from handler') }, -> { @b.peek(:ready) }, -> { @b.kick }, -> { @b.stats },
+       -> { @beanstalk.tubes.use('shared_b') }]
+    end
+
+    it "should refuse a command from a signal handler that interrupts another command" do
+      @a.put('job')
+      raised = raised_in_signal_handler(handler_calls, :_read_line, /\Apeek-ready/) do
+        assert_equal 'job', @a.peek(:ready).body
+      end
+      assert_equal [ThreadError] * 5, raised
+      assert_equal [1, 0], [@a, @b].map { |tube| ready_jobs(tube) }
+    end
+
+    it "should refuse a command from a signal handler that interrupts a put from a job_parser" do
+      @a.put('outer')
+      Beaneater.configure.job_parser = lambda { |body| @a.put('from parser') if body == 'outer'; body }
+      raised = raised_in_signal_handler(handler_calls, :_exchange, /\Aput/) { @a.peek(:ready) }
+      assert_equal [ThreadError] * 5, raised
+      assert_equal [6, 0], [@a, @b].map { |tube| ready_jobs(tube) }
+    end
+  end
 end # Beaneater::Tube

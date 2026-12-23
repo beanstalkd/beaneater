@@ -1,5 +1,11 @@
 # CHANGELOG for Beaneater
 
+## Unreleased
+
+* Fix `put`, `peek` and `kick` reaching the wrong tube when threads share one `Beaneater` client: another thread could switch tubes between a command's `use` and the command itself, so a job could be put into the other thread's tube. The same happened when a `job_serializer` used the client it was serializing for. These methods now give `Beaneater::Connection#transmit` the tube as its `:tube` option, so if your code overrides `transmit`, pass its options on (@nesquena)
+* Raise `ThreadError` for every command sent from a signal handler. Before, one that interrupted another command on the same client, such as `stats` or `reserve`, could be sent, and the two could read each other's replies (@nesquena)
+* Fix `Jobs#process!` deleting `:release_delay` and `:reserve_timeout` from the options hash it is given: a second call with the same hash used the defaults, and a frozen hash raised `FrozenError` (@nesquena)
+
 ## 1.3.2 (December 2 2026)
 
 * A whitespace-only `ENV['BEANSTALKD_URL']` now counts as unset: `Beaneater.new` (and `Beaneater::Connection.new(nil)`) uses `Beaneater.configuration.beanstalkd_url` instead of connecting to `localhost:11300`. With no `beanstalkd_url` configured, it now raises `NotConnected`, as an unset `BEANSTALKD_URL` does; to keep connecting to `localhost:11300`, set `BEANSTALKD_URL` or `beanstalkd_url` to `localhost:11300` (@nesquena)
