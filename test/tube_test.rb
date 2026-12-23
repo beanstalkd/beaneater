@@ -320,4 +320,156 @@ describe Beaneater::Tube do
       assert_equal [0, 0, 0], tube_counts.call
     end
   end # clear
+
+  describe "when threads share one client" do
+    before do
+      @ta = 'shared_a'
+      @tb = 'shared_b'
+      cleanup_tubes!([@ta, @tb])
+    end
+
+    after do
+      Beaneater.configure.job_serializer = lambda { |b| b }
+      Beaneater.configure.job_parser = lambda { |b| b }
+      cleanup_tubes!([@ta, @tb])
+    end
+
+    it "puts each thread's job into its own tube even while job_serializer yields" do
+      in_serializer = Queue.new
+      resume_a = Queue.new
+      Beaneater.configure.job_serializer = lambda do |body|
+        if body == 'from-a'
+          in_serializer << true
+          resume_a.pop
+        end
+        body
+      end
+
+      t1 = Thread.new { @beanstalk.tubes[@ta].put('from-a') }
+      in_serializer.pop
+      @beanstalk.tubes[@tb].put('from-b')
+      resume_a << true
+      t1.join
+
+      assert_equal 'from-a', @beanstalk.tubes[@ta].peek(:ready)&.body
+      assert_equal 'from-b', @beanstalk.tubes[@tb].peek(:ready)&.body
+      assert_equal 1, @beanstalk.tubes[@ta].stats.current_jobs_ready
+      assert_equal 1, @beanstalk.tubes[@tb].stats.current_jobs_ready
+    end
+
+    it "keeps use and put/peek/kick atomic when another thread switches tubes" do
+      # Seed both tubes (bury first so ready jobs stay ready) before hooking transmit/_exchange
+      @beanstalk.tubes[@ta].put('a-buried')
+      @beanstalk.tubes[@ta].reserve.bury
+      @beanstalk.tubes[@tb].put('b-buried')
+      @beanstalk.tubes[@tb].reserve.bury
+      @beanstalk.tubes[@ta].put('a-ready')
+      @beanstalk.tubes[@tb].put('b-ready')
+
+      # Helper that deterministically triggers another thread to switch tubes to @tb
+      # right after "use @ta" finishes (either between separate transmits on buggy code,
+      # or between _exchange("use @ta") and the command inside _attempt on fixed code).
+      interleave_with_tb = lambda do |&op|
+        conn = @beanstalk.connection
+        triggered = false
+        in_tubed_transmit = false
+        b_thread = nil
+        b_done = Queue.new
+        ta, tb, client = @ta, @tb, @beanstalk
+
+        conn.define_singleton_method(:transmit) do |cmd, **opts|
+          prev = in_tubed_transmit
+          in_tubed_transmit = true if opts[:tube]
+          res = super(cmd, **opts)
+          if !triggered && cmd == "use #{ta}"
+            triggered = true
+            b_thread = Thread.new { client.tubes.use(tb); b_done << true }
+            Timeout.timeout(2) { b_done.pop }
+          end
+          res
+        ensure
+          in_tubed_transmit = prev
+        end
+
+        conn.define_singleton_method(:_exchange) do |cmd|
+          res = super(cmd)
+          if in_tubed_transmit && !triggered && cmd == "use #{ta}"
+            triggered = true
+            b_thread = Thread.new { client.tubes.use(tb); b_done << true }
+            # Give thread B a chance to race into transmit while A is between use and the command
+            sleep 0.02
+          end
+          res
+        end
+
+        begin
+          client.tubes.use('default') # neither @ta nor @tb, so both threads must send "use"
+          result = op.call
+          b_thread&.join(2)
+          result
+        ensure
+          conn.singleton_class.send(:remove_method, :transmit) if conn.singleton_methods(false).include?(:transmit)
+          conn.singleton_class.send(:remove_method, :_exchange) if conn.singleton_methods(false).include?(:_exchange)
+        end
+      end
+
+      # 1. put: must land in @ta, not @tb
+      interleave_with_tb.call { @beanstalk.tubes[@ta].put('a-new') }
+      assert_equal 2, @beanstalk.tubes[@ta].stats.current_jobs_ready
+      assert_equal 1, @beanstalk.tubes[@tb].stats.current_jobs_ready
+
+      # 2. peek: must return @ta's ready job, not @tb's
+      peeked = interleave_with_tb.call { @beanstalk.tubes[@ta].peek(:ready) }
+      assert_equal 'a-ready', peeked.body
+
+      # 3. kick: must kick @ta's buried job, leaving @tb's buried
+      interleave_with_tb.call { @beanstalk.tubes[@ta].kick(1) }
+      assert_equal 0, @beanstalk.tubes[@ta].stats.current_jobs_buried
+      assert_equal 1, @beanstalk.tubes[@tb].stats.current_jobs_buried
+    end
+
+    it "allows job_serializer and job_parser to use the same client without corrupting tubes" do
+      Beaneater.configure.job_serializer = lambda do |body|
+        @beanstalk.tubes[@tb].put('from-serializer') if body == 'outer'
+        body
+      end
+      @beanstalk.tubes[@ta].put('outer')
+      Beaneater.configure.job_serializer = lambda { |b| b }
+
+      assert_equal 'outer', @beanstalk.tubes[@ta].peek(:ready).body
+      assert_equal 'from-serializer', @beanstalk.tubes[@tb].peek(:ready).body
+
+      Beaneater.configure.job_parser = lambda do |body|
+        @beanstalk.tubes[@tb].put('from-parser') if body == 'outer'
+        body
+      end
+      assert_equal 'outer', @beanstalk.tubes[@ta].peek(:ready).body
+      Beaneater.configure.job_parser = lambda { |b| b }
+
+      assert_equal 2, @beanstalk.tubes[@tb].stats.current_jobs_ready
+    end
+
+    it "keeps connection.tube_used in sync with the server under concurrent tubes.use calls" do
+      conn = @beanstalk.connection
+      b_done = Queue.new
+      triggered = false
+      ta, tb, client = @ta, @tb, @beanstalk
+
+      conn.define_singleton_method(:transmit) do |cmd, **opts|
+        res = super(cmd, **opts)
+        if !triggered && cmd == "use #{ta}"
+          triggered = true
+          Thread.new { client.tubes.use(tb); b_done << true }
+          Timeout.timeout(2) { b_done.pop }
+        end
+        res
+      end
+
+      client.tubes.use('default')
+      client.tubes.use(ta)
+      assert_equal client.tubes.used.name, conn.tube_used
+    ensure
+      conn.singleton_class.send(:remove_method, :transmit) if conn && conn.singleton_methods(false).include?(:transmit)
+    end
+  end
 end # Beaneater::Tube

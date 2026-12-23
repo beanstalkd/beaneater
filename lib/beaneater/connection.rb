@@ -86,9 +86,11 @@ class Beaneater
     #   @conn.transmit('stats')
     #
     def transmit(command, **options)
+      tube = Arguments.tube_name(options[:tube]) if options.key?(:tube) && !options[:tube].nil?
       state = {
         :retry_interval => options[:retry_interval] || DEFAULT_RETRY_INTERVAL, # nil too
         :init           => options.fetch(:init, true),
+        :tube           => tube,
         :reconnects     => 0,
         :connect_tries  => MAX_RETRIES,
         :draining_tries => MAX_RETRIES,
@@ -374,6 +376,11 @@ class Beaneater
           end
         end
       end
+      if state[:tube] && @tube_used != state[:tube]
+        _exchange("use #{state[:tube]}")
+        @tube_used = state[:tube]
+      end
+      return [true, nil] unless command
       [true, _exchange(command)]
     rescue EOFError, Errno::ECONNRESET, Errno::EPIPE, Errno::ECONNREFUSED, Errno::ENOTCONN
       _drop_connection

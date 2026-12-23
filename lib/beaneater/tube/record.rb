@@ -43,19 +43,18 @@ class Beaneater
     #
     # @api public
     def put(body, options={})
-      safe_use do
-        serialized_body = config.job_serializer.call(body)
+      name = Arguments.tube_name(self.name)
+      serialized_body = config.job_serializer.call(body)
 
-        options = {
-          :pri   => config.default_put_pri,
-          :delay => config.default_put_delay,
-          :ttr   => config.default_put_ttr
-        }.merge(options)
+      options = {
+        :pri   => config.default_put_pri,
+        :delay => config.default_put_delay,
+        :ttr   => config.default_put_ttr
+      }.merge(options)
 
-        pri, delay, ttr = %i(pri delay ttr).map { |key| Arguments.unsigned(options[key], key.to_s) }
-        cmd_options = "#{pri} #{delay} #{ttr} #{serialized_body.bytesize}"
-        transmit("put #{cmd_options}\r\n#{serialized_body}")
-      end
+      pri, delay, ttr = %i(pri delay ttr).map { |key| Arguments.unsigned(options[key], key.to_s) }
+      cmd_options = "#{pri} #{delay} #{ttr} #{serialized_body.bytesize}"
+      transmit("put #{cmd_options}\r\n#{serialized_body}", :tube => name)
     end
 
     # Peek at next job within this tube in given `state`.
@@ -67,10 +66,9 @@ class Beaneater
     #
     # @api public
     def peek(state)
-      safe_use do
-        res = transmit("peek-#{Arguments.peek_state(state)}")
-        Job.new(client, res)
-      end
+      name = Arguments.tube_name(self.name)
+      res = transmit("peek-#{Arguments.peek_state(state)}", :tube => name)
+      Job.new(client, res)
     rescue Beaneater::NotFoundError
       # Return nil if not found
       nil
@@ -100,7 +98,8 @@ class Beaneater
     #
     # @api public
     def kick(bounds=1)
-      safe_use { transmit("kick #{Arguments.number(bounds, 'bounds')}") }
+      name = Arguments.tube_name(self.name)
+      transmit("kick #{Arguments.number(bounds, 'bounds')}", :tube => name)
     end
 
     # Returns related stats for this tube.

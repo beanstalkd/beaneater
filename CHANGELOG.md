@@ -1,5 +1,9 @@
 # CHANGELOG for Beaneater
 
+## Unreleased
+
+* Fix threads sharing one `Beaneater` client sending `put`, `peek`, or `kick` to another thread's tube, and concurrent `tubes.use` calls leaving the client's cached used tube out of sync with beanstalkd: `use` and the command now run together under the connection's monitor (while `job_serializer` runs beforehand, so a serializer using the same client no longer switches the outer `put`'s tube either) (@nesquena)
+
 ## 1.3.2 (December 2 2026)
 
 * A whitespace-only `ENV['BEANSTALKD_URL']` now counts as unset: `Beaneater.new` (and `Beaneater::Connection.new(nil)`) uses `Beaneater.configuration.beanstalkd_url` instead of connecting to `localhost:11300`. With no `beanstalkd_url` configured, it now raises `NotConnected`, as an unset `BEANSTALKD_URL` does; to keep connecting to `localhost:11300`, set `BEANSTALKD_URL` or `beanstalkd_url` to `localhost:11300` (@nesquena)
