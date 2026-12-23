@@ -350,6 +350,12 @@ describe Beaneater::Tube do
       lock.singleton_class.send(:remove_method, :synchronize)
     end
 
+    def ready_jobs(tube)
+      tube.stats.current_jobs_ready
+    rescue Beaneater::NotFoundError
+      0 # beanstalkd drops an empty tube that nobody uses
+    end
+
     # The commands sent while the block runs
     def commands_sent
       sent = []
@@ -389,7 +395,7 @@ describe Beaneater::Tube do
       end
       switch_tube_when_unlocked { @a.put('drained once') }
       refute draining
-      assert_equal [1, 0], [@a, @b].map { |tube| tube.stats.current_jobs_ready }
+      assert_equal [1, 0], [@a, @b].map { |tube| ready_jobs(tube) }
     end
 
     it "should allow a job_serializer and a job_parser that use the same client" do
@@ -398,7 +404,7 @@ describe Beaneater::Tube do
       Beaneater.configure.job_parser = lambda { |body| @b.put('from parser') if body == 'outer'; body }
       assert_equal 'outer', @a.peek(:ready).body
       @a.put('last')
-      assert_equal [2, 2], [@a, @b].map { |tube| tube.stats.current_jobs_ready }
+      assert_equal [2, 2], [@a, @b].map { |tube| ready_jobs(tube) }
     end
 
     it "should know the tube used after an interruption that follows the reply to use" do
@@ -412,7 +418,7 @@ describe Beaneater::Tube do
       @conn.singleton_class.send(:remove_method, :_exchange)
       assert_equal 'shared_a', @conn.tube_used
       @b.put('second')
-      assert_equal [0, 2], [@a, @b].map { |tube| tube.stats.current_jobs_ready }
+      assert_equal [0, 2], [@a, @b].map { |tube| ready_jobs(tube) }
     end
 
     it "should send use only when the tube changes" do
