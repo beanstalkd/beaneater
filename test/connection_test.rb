@@ -219,9 +219,9 @@ describe Beaneater::Connection do
 
     it "should raise SocketTimeout when a command cannot be written within write_timeout" do
       Beaneater.configure { |config| config.write_timeout = 0.5 }
-      with_silent_server do |address|
+      with_silent_server do |address, clients|
         bc = Beaneater::Connection.new(address)
-        body = 'x' * (64 * 1024 * 1024) # more than the socket buffers hold
+        body = 'x' * (16 * 1024 * 1024) # more than the socket buffers hold
         time = elapsed do
           assert_raises(Beaneater::SocketTimeout) do
             Timeout.timeout(5) { bc.transmit("put 0 0 100 #{body.bytesize}\r\n#{body}") }
@@ -229,6 +229,7 @@ describe Beaneater::Connection do
         end
         assert_operator time, :<, 2
         assert_nil bc.connection
+        assert_equal 1, clients.size # not sent again on a new connection
       end
     end
 
