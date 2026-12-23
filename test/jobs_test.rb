@@ -116,6 +116,14 @@ describe Beaneater::Jobs do
     it "should bury unexpected exception" do
       assert_equal 1, @beanstalk.tubes.find('tube_buried').stats.current_jobs_buried
     end
+
+    it "should not mutate caller options or fail on a frozen options hash" do
+      @jobs.stop!
+      opts = { :release_delay => 5, :reserve_timeout => 1 }
+      @jobs.process!(opts)
+      assert_equal({ :release_delay => 5, :reserve_timeout => 1 }, opts)
+      @jobs.process!({ :release_delay => 5, :reserve_timeout => 1 }.freeze)
+    end
   end # for_process!
 
   describe "for process! when it deletes or releases a job" do

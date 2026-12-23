@@ -108,8 +108,8 @@ class Beaneater
     # @api public
     def process!(options={})
       raise ArgumentError, "no processors registered: call jobs.register(tube_name) { |job| ... } first" unless processors
-      release_delay = options.delete(:release_delay) || RELEASE_DELAY
-      reserve_timeout = options.delete(:reserve_timeout) || RESERVE_TIMEOUT
+      release_delay = options[:release_delay] || RELEASE_DELAY
+      reserve_timeout = options[:reserve_timeout] || RESERVE_TIMEOUT
       client.tubes.watch!(*processors.keys)
       while !stop? do
         begin
