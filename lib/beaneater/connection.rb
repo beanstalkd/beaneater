@@ -77,7 +77,7 @@ class Beaneater
 
     # Send commands to beanstalkd server via connection.
     #
-    # @param [String] command Beanstalkd command; nil with :tube only uses that tube
+    # @param [String] command Beanstalkd command
     # @param [Hash] options
     # @option options [String] :tube A valid tube name to use first. Other threads sharing the connection
     #   can't use another tube in between.
@@ -307,6 +307,7 @@ class Beaneater
       @read_deadline = _deadline_in(read_window) # bounds the status line and the body read in parse_response
       res = _read_line(command)
       response = parse_response(command, res)
+      @tube_used = response[:id] if response[:status] == 'USING' # the reply to use and list-tube-used
       completed = true
       response
     rescue UnexpectedResponse => ex
@@ -377,11 +378,7 @@ class Beaneater
           end
         end
       end
-      if state[:tube] && @tube_used != state[:tube]
-        _exchange("use #{state[:tube]}")
-        @tube_used = state[:tube]
-      end
-      return [true, nil] unless command
+      _exchange("use #{state[:tube]}") if state[:tube] && @tube_used != state[:tube]
       [true, _exchange(command)]
     rescue EOFError, Errno::ECONNRESET, Errno::EPIPE, Errno::ECONNREFUSED, Errno::ENOTCONN
       _drop_connection

@@ -176,7 +176,7 @@ class Beaneater
     #
     def use(tube)
       name = Arguments.tube_name(tube)
-      transmit(nil, :tube => name)
+      transmit("use #{name}") unless last_used == name
       tube
     rescue BadFormatError
       raise InvalidTubeName, "Tube cannot be named '#{tube}'"

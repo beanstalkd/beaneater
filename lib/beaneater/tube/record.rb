@@ -159,6 +159,20 @@ class Beaneater
 
     protected
 
+    # Uses this tube, then runs the block. Another thread sharing the client can use another tube in
+    # between: pass `:tube => name` to transmit where that matters.
+    #
+    # @param [Proc] block Beanstalk command to transmit.
+    # @return [Object] Result of block passed
+    # @example
+    #  safe_use { transmit("kick 1") }
+    #    # => "Response to kick command"
+    #
+    def safe_use(&block)
+      client.tubes.use(self.name)
+      yield
+    end
+
     # Returns configuration options for beaneater
     #
     # @return [Beaneater::Configuration] configuration object
