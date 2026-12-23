@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-* Fix `Jobs#process!` mutating the caller's `options` hash in place: `:release_delay` and `:reserve_timeout` are no longer deleted from the hash, so reusing an options hash across retries keeps both options and passing a frozen options hash no longer raises `FrozenError` (@nesquena)
-* Fix threads sharing one `Beaneater` client sending `put`, `peek`, or `kick` to another thread's tube, and concurrent `tubes.use` calls leaving the client's cached used tube out of sync with beanstalkd: `use` and the command now run together under the connection's monitor (while `job_serializer` runs beforehand, so a serializer using the same client no longer switches the outer `put`'s tube either) (@nesquena)
+* Fix `put`, `peek` and `kick` reaching the wrong tube when threads share one `Beaneater` client: another thread could switch tubes between a command's `use` and the command itself, so a job could be put into the other thread's tube. The same happened when a `job_serializer` used the client it was serializing for (@nesquena)
+* Fix `Jobs#process!` deleting `:release_delay` and `:reserve_timeout` from the options hash it is given: a second call with the same hash used the defaults, and a frozen hash raised `FrozenError` (@nesquena)
 
 ## 1.3.2 (December 2 2026)
 

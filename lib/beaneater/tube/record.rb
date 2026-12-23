@@ -20,7 +20,6 @@ class Beaneater
     def initialize(client, name)
       @client = client
       @name = name.to_s
-      @mutex = Mutex.new
     end
 
     # Delegates transmit to the connection object.
@@ -159,22 +158,6 @@ class Beaneater
     alias :inspect :to_s
 
     protected
-
-    # Transmits a beanstalk command that requires this tube to be set as used.
-    #
-    # @param [Proc] block Beanstalk command to transmit.
-    # @return [Object] Result of block passed
-    # @example
-    #  safe_use { transmit("kick 1") }
-    #    # => "Response to kick command"
-    #
-    def safe_use(&block)
-      @mutex.lock
-      client.tubes.use(self.name)
-      yield
-    ensure
-      @mutex.unlock
-    end
 
     # Returns configuration options for beaneater
     #
