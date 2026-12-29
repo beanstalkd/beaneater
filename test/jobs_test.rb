@@ -23,11 +23,11 @@ describe Beaneater::Jobs do
     end
 
     it "should return job using peek" do
-      assert_equal "foo find #{@time}", @jobs.find(@job.id).body
+      assert_equal "foo find #{@time}", @jobs.peek(@job.id).body
     end
 
     it "should return job using hash syntax" do
-      assert_equal "foo find #{@time}", @jobs.find(@job.id).body
+      assert_equal "foo find #{@time}", @jobs[@job.id].body
     end
 
     it "should return nil for invalid negative id" do
@@ -125,6 +125,30 @@ describe Beaneater::Jobs do
       @jobs.process!({ :release_delay => 5, :reserve_timeout => 1 }.freeze)
     end
   end # for_process!
+
+  describe "for process! retrying with the defaults" do
+    before do
+      cleanup_tubes!(['tube_default_retry', 'tube_stop'])
+      @attempts = 0
+      @id = @beanstalk.tubes.find('tube_default_retry').put("retry", :pri => 1)[:id]
+    end
+
+    it "should retry a job 3 times, then bury it" do
+      @jobs.register('tube_default_retry', :retry_on => [Timeout::Error]) { |job| @attempts += 1; raise Timeout::Error }
+      @jobs.register('tube_stop') { |job| @jobs.stop! }
+      @beanstalk.tubes.find('tube_stop').put("stop", :pri => 2)
+      Timeout.timeout(10) { @jobs.process!(:release_delay => 0) }
+      stats = @beanstalk.jobs.find(@id).stats
+      assert_equal [4, 3, 'buried'], [@attempts, stats.releases, stats.state]
+    end
+
+    it "should release a job for its next try with a delay of 1 second" do
+      @jobs.register('tube_default_retry', :retry_on => [Timeout::Error]) { |job| @jobs.stop!; raise Timeout::Error }
+      Timeout.timeout(10) { @jobs.process! }
+      stats = @beanstalk.jobs.find(@id).stats
+      assert_equal [1, 1], [stats.releases, stats.delay]
+    end
+  end # process! retrying with the defaults
 
   describe "for process! when it deletes or releases a job" do
     before do

@@ -89,6 +89,12 @@ describe Beaneater::Tube do
       assert_equal bytes, @tube.peek(:ready).body
     end
 
+    it "supports passing characters of more than one byte through" do
+      body = "caf\u00e9 \u65e5\u672c\u8a9e"
+      @tube.put(body)
+      assert_equal body.b, @tube.peek(:ready).body.b
+    end
+
     it "should support custom parser" do
       Beaneater.configure.job_parser = lambda { |b| JSON.parse(b) }
       json = '{"message": "hi: there! this: is a long message"}'
@@ -300,6 +306,12 @@ describe Beaneater::Tube do
       @tube.kick(2)
       assert_equal 0, @tube.stats.current_jobs_buried
       assert_equal 2, @tube.stats.current_jobs_ready
+    end
+
+    it "should kick 1 job when no number is given" do
+      @tube.kick
+      assert_equal 1, @tube.stats.current_jobs_buried
+      assert_equal 1, @tube.stats.current_jobs_ready
     end
   end # kick
 

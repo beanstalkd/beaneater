@@ -137,6 +137,11 @@ describe Beaneater::Tubes do
       @beanstalk.tubes.ignore(:foo)
       assert_equal ['default', 'bar'], @beanstalk.connection.tubes_watched
     end
+
+    it 'should raise when asked to ignore the only watched tube, and keep it' do
+      assert_raises(Beaneater::NotIgnoredError) { @beanstalk.tubes.ignore('default') }
+      assert_equal ['default'], @beanstalk.connection.tubes_watched
+    end
   end # ignore
 
   describe "for #reserve" do

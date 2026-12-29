@@ -50,11 +50,13 @@ describe Beaneater::Connection do
       end
     end
 
-    it "should support array connection to single connection" do
-      @bc2 = Beaneater::Connection.new([@host])
-      assert_equal 'localhost', @bc.address
-      assert_equal 'localhost', @bc.host
-      assert_equal 11300, @bc.port
+    it "should connect to the first address in an array" do
+      bc = Beaneater::Connection.new(['127.0.0.1:11300', 'localhost:8544'])
+      assert_equal '127.0.0.1:11300', bc.address
+      assert_equal '127.0.0.1', bc.host
+      assert_equal 11300, bc.port
+    ensure
+      bc.close if bc
     end
 
     # The servers in the next tests only listen, which is enough to connect to
@@ -145,6 +147,11 @@ describe Beaneater::Connection do
   end # new
 
   describe 'for timeout configuration' do
+    it "should set no timeouts by default" do
+      config = Beaneater::Configuration.new
+      assert_equal [nil] * 4, [config.connect_timeout, config.resolv_timeout, config.read_timeout, config.write_timeout]
+    end
+
     after do
       Beaneater.configure do |config|
         config.connect_timeout = nil
@@ -319,6 +326,56 @@ describe Beaneater::Connection do
     ensure
       @bc.transmit "delete #{id}" if id
       @bc.transmit "use default"
+    end
+
+    # A connection to a server of its own, which answers each command with what replies has for it
+    def with_replies(replies)
+      server = TCPServer.new('127.0.0.1', 0)
+      fake = Thread.new do
+        peer = server.accept
+        while (line = peer.gets("\r\n"))
+          peer.write(replies.fetch(line.chomp("\r\n")) + "\r\n")
+        end
+      end
+      bc = Beaneater::Connection.new("127.0.0.1:#{server.addr[1]}")
+      Timeout.timeout(5) { yield bc }
+    ensure
+      bc.close if bc
+      fake.kill if fake
+      server.close if server
+    end
+
+    it "should keep names and versions that look like numbers as strings" do
+      bodies = {
+        'stats'           => "---\nversion: 1.12\nid: 12345\nhostname: 10\nuptime: 7\n",
+        'stats-job 1'     => "---\nid: 1\ntube: 1.12\nstate: ready\n",
+        'stats-tube 1.12' => "---\nname: 1.12\ncurrent-jobs-ready: 1\n"
+      }
+      with_replies(bodies.transform_values { |body| "OK #{body.bytesize}\r\n#{body}" }) do |bc|
+        assert_equal({ 'version' => '1.12', 'id' => '12345', 'hostname' => '10', 'uptime' => 7 }, bc.transmit('stats')[:body])
+        assert_equal({ 'id' => 1, 'tube' => '1.12', 'state' => 'ready' }, bc.transmit('stats-job 1')[:body])
+        assert_equal({ 'name' => '1.12', 'current-jobs-ready' => 1 }, bc.transmit('stats-tube 1.12')[:body])
+      end
+    end
+
+    it "should raise the matching error for each error reply" do
+      errors = {
+        'OUT_OF_MEMORY'   => Beaneater::OutOfMemoryError,
+        'INTERNAL_ERROR'  => Beaneater::InternalError,
+        'BAD_FORMAT'      => Beaneater::BadFormatError,
+        'UNKNOWN_COMMAND' => Beaneater::UnknownCommandError,
+        'JOB_TOO_BIG'     => Beaneater::JobTooBigError,
+        'TIMED_OUT'       => Beaneater::TimedOutError,
+        'DEADLINE_SOON'   => Beaneater::DeadlineSoonError,
+        'NOT_FOUND'       => Beaneater::NotFoundError,
+        'NOT_IGNORED'     => Beaneater::NotIgnoredError
+      }
+      errors.each do |status, klass|
+        with_replies('some command' => status) do |bc|
+          error = assert_raises(klass) { bc.transmit('some command') }
+          assert_equal [status, 'some command'], [error.status, error.cmd]
+        end
+      end
     end
 
     it "should return id" do

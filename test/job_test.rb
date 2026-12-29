@@ -74,6 +74,16 @@ describe Beaneater::Job do
       assert_equal 0, job.stats.delay
     end
 
+    it "should be released with the delay it was put with" do
+      @tube.clear
+      @tube.put "foo delay #{@time}", :delay => 5
+      @tube.kick(1) # makes it ready without waiting for its delay
+      job = @tube.reserve(0)
+      job.release
+      assert_equal 'delayed', job.stats.state
+      assert_equal 5, job.stats.delay
+    end
+
     it("should be released with new pri") do
       job = @tube.reserve
       assert_equal "foo release #{@time}", job.body
@@ -134,7 +144,7 @@ describe Beaneater::Job do
     it("should be toucheable") do
       job = @tube.reserve
       assert_equal 'foo touch', job.body
-      job.touch
+      assert_equal 'TOUCHED', job.touch[:status]
       assert_equal 1, job.stats.reserves
       job.delete
     end
@@ -167,11 +177,9 @@ describe Beaneater::Job do
       assert_equal 'foo touch', job.body
       job.bury
       assert_equal 1, @tube.stats.current_jobs_buried
-      if @beanstalk.stats.version.to_f > 1.7
-        job.kick
-        assert_equal 0, @tube.stats.current_jobs_buried
-        assert_equal 1, @tube.stats.current_jobs_ready
-      end
+      job.kick
+      assert_equal 0, @tube.stats.current_jobs_buried
+      assert_equal 1, @tube.stats.current_jobs_ready
     end
   end # kick
 
