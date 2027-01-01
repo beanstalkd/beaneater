@@ -3,7 +3,7 @@
 [![Coverage Status](https://coveralls.io/repos/beanstalkd/beaneater/badge.png?branch=master)](https://coveralls.io/r/beanstalkd/beaneater)
 
 Beaneater is the best way to interact with beanstalkd from within Ruby.
-[Beanstalkd](http://kr.github.com/beanstalkd/) is a simple, fast work queue. Its interface is generic, but was
+[Beanstalkd](https://beanstalkd.github.io/) is a simple, fast work queue. Its interface is generic, but was
 originally designed for reducing the latency of page views in high-volume web applications by
 running time-consuming tasks asynchronously. Read the [yardocs](http://rdoc.info/github/beanstalkd/beaneater) and/or the
 [beanstalk protocol](https://github.com/beanstalkd/beanstalkd/blob/master/doc/protocol.txt) for more details.
@@ -504,11 +504,10 @@ There are other resources helpful when learning about beanstalk:
 
  * [Beaneater Yardocs](http://rdoc.info/github/beanstalkd/beaneater)
  * [Beaneater on Rubygems](https://rubygems.org/gems/beaneater)
- * [Beanstalkd homepage](http://kr.github.com/beanstalkd/)
+ * [Beanstalkd homepage](https://beanstalkd.github.io/)
  * [beanstalk on github](https://github.com/beanstalkd/beanstalkd)
  * [beanstalk protocol](https://github.com/beanstalkd/beanstalkd/blob/master/doc/protocol.txt)
  * [Backburner](https://github.com/nesquena/backburner) - Ruby job queue for Rails/Sinatra
- * [BeanCounter](https://github.com/gemeraldbeanstalk/bean_counter) - TestUnit/MiniTest assertions and RSpec matchers for testing code that relies on Beaneater
 
 ## Contributors
 
